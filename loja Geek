@@ -1,0 +1,393 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+// limites dos vetores, deixei 100 de produto/cliente e 1000 de compra
+#define MAX_PROD 100
+#define MAX_CLI  100
+#define MAX_COMP 1000
+#define NUM_TIPOS 5
+
+// os nomes dos tipos ficam aqui, o numero do tipo no produto
+// serve de posicao nesse vetor (0 = Action Figure, 1 = HQ...)
+const char *NOMES_TIPOS[NUM_TIPOS] = {
+    "Action Figure", "HQ", "Poster", "Livro", "Filme"
+};
+
+/* ===================== STRUCTS ===================== */
+
+typedef struct {
+    char  id[6];
+    char  nome[31];
+    int   tipo;           // 0 a 4, vide vetor la de cima
+    float valor;
+    char  descricao[101];
+    int   status;         // 1 = ativo, 0 = removido
+} Produto;
+
+typedef struct {
+    char id[6];
+    char nome[31];
+    char endereco[101];
+    int  status;          // mesma ideia do produto
+} Cliente;
+
+typedef struct {
+    char id[6];
+    char idCliente[6];
+    char idProduto[6];
+} Compra;
+
+/* ===================== DADOS GLOBAIS ===================== */
+
+// deixei tudo global pra nao ter que ficar passando vetor
+// pra toda funcao 
+Produto produtos[MAX_PROD];
+Cliente clientes[MAX_CLI];
+Compra  compras[MAX_COMP];
+int qtdProd = 0, qtdCli = 0, qtdComp = 0;
+
+/* ===================== FUNCOES DE LEITURA ===================== */
+
+// usei fgets em vez de scanf pq o scanf deixa o \n no buffer
+// e isso estraga a proxima leitura (ja caí nisso varias vezes kkk)
+void lerTexto(const char *msg, char *dest, int tam) {
+    printf("%s", msg);
+    fgets(dest, tam + 1, stdin);
+    dest[strcspn(dest, "\n")] = '\0'; // tira o enter do final
+
+    // se o usuario digitou mais que o limite, sobra lixo no buffer,
+    // entao limpo ele aqui pra nao atrapalhar a proxima pergunta
+    if (strlen(dest) == (size_t)tam) {
+        int c;
+        while ((c = getchar()) != '\n' && c != EOF);
+    }
+}
+
+// le a linha inteira como texto e depois converte pra int
+int lerInt(const char *msg) {
+    char buf[50];
+    int v = 0;
+    printf("%s", msg);
+    fgets(buf, sizeof(buf), stdin);
+    sscanf(buf, "%d", &v);
+    return v;
+}
+
+// mesma coisa do lerInt, so que pra float
+float lerFloat(const char *msg) {
+    char buf[50];
+    float v = 0;
+    printf("%s", msg);
+    fgets(buf, sizeof(buf), stdin);
+    sscanf(buf, "%f", &v);
+    return v;
+}
+
+/* ===================== BUSCAS ===================== */
+
+// procura o produto pelo id e devolve a posicao dele no vetor (ou -1 se nao achar)
+// o parametro apenasAtivos serve pra ignorar os que foram "removidos"
+// mas as vezes eu preciso achar ele mesmo removido (ex: no relatorio), por isso
+int indiceProduto(const char *id, int apenasAtivos) {
+    for (int i = 0; i < qtdProd; i++)
+        if (strcmp(produtos[i].id, id) == 0 && (!apenasAtivos || produtos[i].status == 1))
+            return i;
+    return -1;
+}
+
+// igual a de cima, so que pra cliente
+int indiceCliente(const char *id, int apenasAtivos) {
+    for (int i = 0; i < qtdCli; i++)
+        if (strcmp(clientes[i].id, id) == 0 && (!apenasAtivos || clientes[i].status == 1))
+            return i;
+    return -1;
+}
+
+/* ===================== CONTADORES ===================== */
+
+// conta quantas vezes um produto aparece nas compras
+int vendasDoProduto(const char *idProduto) {
+    int n = 0;
+    for (int i = 0; i < qtdComp; i++)
+        if (strcmp(compras[i].idProduto, idProduto) == 0) n++;
+    return n;
+}
+
+// conta quantas compras um cliente fez
+int comprasDoCliente(const char *idCliente) {
+    int n = 0;
+    for (int i = 0; i < qtdComp; i++)
+        if (strcmp(compras[i].idCliente, idCliente) == 0) n++;
+    return n;
+}
+
+/* ===================== PRODUTO ===================== */
+
+// funcao so pra nao repetir o mesmo printf em varios lugares
+void imprimirProduto(const Produto *p) {
+    printf("ID: %s | Nome: %s | Tipo: %s | Valor: R$ %.2f\n",
+           p->id, p->nome, NOMES_TIPOS[p->tipo], p->valor);
+    printf("Descricao: %s\n", p->descricao);
+}
+
+void inserirProduto(void) {
+    // primeiro vejo se ainda cabe, senao estoura o vetor
+    if (qtdProd >= MAX_PROD) { printf("Limite de produtos atingido!\n"); return; }
+
+    Produto p;
+    lerTexto("ID (ate 5 caracteres): ", p.id, 5);
+
+    // nao deixo repetir id (nem de produto removido, pra nao confundir as compras antigas)
+    if (indiceProduto(p.id, 0) != -1) { printf("Ja existe produto com esse ID!\n"); return; }
+
+    lerTexto("Nome (ate 30 caracteres): ", p.nome, 30);
+
+    printf("Tipos:\n");
+    for (int i = 0; i < NUM_TIPOS; i++) printf("  %d - %s\n", i + 1, NOMES_TIPOS[i]);
+    int t = lerInt("Escolha o tipo: ");
+    if (t < 1 || t > NUM_TIPOS) { printf("Tipo invalido!\n"); return; }
+    p.tipo = t - 1; // menos 1 pq o menu comeca no 1 mas o vetor comeca no 0
+
+    p.valor = lerFloat("Valor: ");
+    lerTexto("Descricao (ate 100 caracteres): ", p.descricao, 100);
+    p.status = 1;
+
+    produtos[qtdProd++] = p;
+    printf("Produto inserido com sucesso!\n");
+}
+
+void removerProduto(void) {
+    char id[6];
+    lerTexto("ID do produto a remover: ", id, 5);
+    int i = indiceProduto(id, 1);
+    if (i == -1) { printf("Produto nao encontrado!\n"); return; }
+
+    // nao apago de verdade, so marco como inativo (por isso o campo status).
+    // se apagasse, as compras antigas ficariam apontando pra um produto que nao existe mais
+    produtos[i].status = 0;
+    printf("Produto removido!\n");
+}
+
+void buscarProduto(void) {
+    char id[6];
+    lerTexto("ID do produto: ", id, 5);
+    int i = indiceProduto(id, 1);
+    if (i == -1) { printf("Produto nao encontrado!\n"); return; }
+    imprimirProduto(&produtos[i]);
+}
+
+/* ===================== CLIENTE ===================== */
+
+// aqui a logica e a mesma do produto, so muda os campos
+void inserirCliente(void) {
+    if (qtdCli >= MAX_CLI) { printf("Limite de clientes atingido!\n"); return; }
+
+    Cliente c;
+    lerTexto("ID (ate 5 caracteres): ", c.id, 5);
+    if (indiceCliente(c.id, 0) != -1) { printf("Ja existe cliente com esse ID!\n"); return; }
+
+    lerTexto("Nome (ate 30 caracteres): ", c.nome, 30);
+    lerTexto("Endereco (ate 100 caracteres): ", c.endereco, 100);
+    c.status = 1;
+
+    clientes[qtdCli++] = c;
+    printf("Cliente inserido com sucesso!\n");
+}
+
+void removerCliente(void) {
+    char id[6];
+    lerTexto("ID do cliente a remover: ", id, 5);
+    int i = indiceCliente(id, 1);
+    if (i == -1) { printf("Cliente nao encontrado!\n"); return; }
+    clientes[i].status = 0; // remocao "de mentirinha", igual no produto
+    printf("Cliente removido!\n");
+}
+
+void buscarCliente(void) {
+    char id[6];
+    lerTexto("ID do cliente: ", id, 5);
+    int i = indiceCliente(id, 1);
+    if (i == -1) { printf("Cliente nao encontrado!\n"); return; }
+    printf("ID: %s | Nome: %s\nEndereco: %s\n",
+           clientes[i].id, clientes[i].nome, clientes[i].endereco);
+}
+
+/* ===================== COMPRA ===================== */
+
+void inserirCompra(void) {
+    if (qtdComp >= MAX_COMP) { printf("Limite de compras atingido!\n"); return; }
+
+    Compra c;
+    lerTexto("ID da compra (ate 5 caracteres): ", c.id, 5);
+
+    // compara com todas as compras ja feitas pra nao repetir id
+    for (int i = 0; i < qtdComp; i++)
+        if (strcmp(compras[i].id, c.id) == 0) { printf("Ja existe compra com esse ID!\n"); return; }
+
+    // so aceito a compra se o cliente e o produto realmente existirem
+    lerTexto("ID do cliente: ", c.idCliente, 5);
+    if (indiceCliente(c.idCliente, 1) == -1) { printf("Cliente nao encontrado!\n"); return; }
+
+    lerTexto("ID do produto: ", c.idProduto, 5);
+    if (indiceProduto(c.idProduto, 1) == -1) { printf("Produto nao encontrado!\n"); return; }
+
+    compras[qtdComp++] = c;
+    printf("Compra registrada!\n");
+}
+
+void buscarCompra(void) {
+    char id[6];
+    lerTexto("ID da compra: ", id, 5);
+    for (int i = 0; i < qtdComp; i++) {
+        if (strcmp(compras[i].id, id) == 0) {
+            // aqui uso 0 (inclui removidos) pq a compra e antiga e o
+            // cliente/produto pode ter sido removido depois
+            int ic = indiceCliente(compras[i].idCliente, 0);
+            int ip = indiceProduto(compras[i].idProduto, 0);
+            printf("Compra %s\n", compras[i].id);
+            printf("Cliente: %s (%s)\n", compras[i].idCliente, ic != -1 ? clientes[ic].nome : "?");
+            printf("Produto: %s (%s)\n", compras[i].idProduto, ip != -1 ? produtos[ip].nome : "?");
+            return;
+        }
+    }
+    printf("Compra nao encontrada!\n");
+}
+
+/* ===================== RECOMENDACAO ===================== */
+
+void recomendarProduto(void) {
+    char id[6];
+    lerTexto("ID do cliente: ", id, 5);
+    if (indiceCliente(id, 1) == -1) { printf("Cliente nao encontrado!\n"); return; }
+
+    // passo 1: descobrir qual tipo o cliente mais compra.
+    // faco um contador por tipo e vou somando a cada compra dele
+    int porTipo[NUM_TIPOS] = {0};
+    int total = 0;
+    for (int i = 0; i < qtdComp; i++) {
+        if (strcmp(compras[i].idCliente, id) == 0) {
+            int ip = indiceProduto(compras[i].idProduto, 0);
+            if (ip != -1) { porTipo[produtos[ip].tipo]++; total++; }
+        }
+    }
+
+    // se o cliente nunca comprou nada nao tem como saber o gosto dele
+    if (total == 0) { printf("Esse cliente ainda nao tem compras; nao ha base para recomendar.\n"); return; }
+
+    // acha o maior contador (se empatar, fica o primeiro)
+    int tipoFav = 0;
+    for (int t = 1; t < NUM_TIPOS; t++)
+        if (porTipo[t] > porTipo[tipoFav]) tipoFav = t;
+
+    // passo 2: entre os produtos desse tipo, pega o mais vendido de todos os clientes
+    int melhor = -1, melhorVendas = -1;
+    for (int i = 0; i < qtdProd; i++) {
+        if (produtos[i].status == 1 && produtos[i].tipo == tipoFav) {
+            int v = vendasDoProduto(produtos[i].id);
+            if (v > melhorVendas) { melhorVendas = v; melhor = i; }
+        }
+    }
+
+    printf("Tipo mais comprado pelo cliente: %s\n", NOMES_TIPOS[tipoFav]);
+    if (melhor == -1) {
+        // pode acontecer se todos os produtos desse tipo foram removidos
+        printf("Nao ha produtos ativos desse tipo para recomendar.\n");
+        return;
+    }
+    printf("Produto recomendado (%d vendas):\n", melhorVendas);
+    imprimirProduto(&produtos[melhor]);
+}
+
+/* ===================== RELATORIO ===================== */
+
+void relatorio(void) {
+    // em vez de reordenar os vetores originais (que ia bagunçar tudo),
+    // crio vetores auxiliares com as posicoes e as quantidades e ordeno esses
+    int idxP[MAX_PROD], vendP[MAX_PROD], nP = 0;
+    int idxC[MAX_CLI],  compC[MAX_CLI],  nC = 0;
+
+    for (int i = 0; i < qtdProd; i++)
+        if (produtos[i].status == 1) { idxP[nP] = i; vendP[nP] = vendasDoProduto(produtos[i].id); nP++; }
+    for (int i = 0; i < qtdCli; i++)
+        if (clientes[i].status == 1) { idxC[nC] = i; compC[nC] = comprasDoCliente(clientes[i].id); nC++; }
+
+    // bubble sort (o mais simples que eu sei), do maior pro menor.
+    // quando troco a quantidade, troco o indice junto pra eles continuarem casados
+    for (int i = 0; i < nP - 1; i++)
+        for (int j = 0; j < nP - 1 - i; j++)
+            if (vendP[j] < vendP[j + 1]) {
+                int t = vendP[j]; vendP[j] = vendP[j + 1]; vendP[j + 1] = t;
+                t = idxP[j]; idxP[j] = idxP[j + 1]; idxP[j + 1] = t;
+            }
+
+    // mesmo bubble sort, agora pros clientes
+    for (int i = 0; i < nC - 1; i++)
+        for (int j = 0; j < nC - 1 - i; j++)
+            if (compC[j] < compC[j + 1]) {
+                int t = compC[j]; compC[j] = compC[j + 1]; compC[j + 1] = t;
+                t = idxC[j]; idxC[j] = idxC[j + 1]; idxC[j + 1] = t;
+            }
+
+    printf("\n===== PRODUTOS POR VENDAS =====\n");
+    for (int i = 0; i < nP; i++)
+        printf("%d. %s - %s (%s) - %d vendas\n", i + 1, produtos[idxP[i]].id,
+               produtos[idxP[i]].nome, NOMES_TIPOS[produtos[idxP[i]].tipo], vendP[i]);
+
+    printf("\n===== CLIENTES POR COMPRAS =====\n");
+    for (int i = 0; i < nC; i++)
+        printf("%d. %s - %s - %d compras\n", i + 1, clientes[idxC[i]].id,
+               clientes[idxC[i]].nome, compC[i]);
+
+    // valor total: somo o preco do produto de cada compra feita.
+    // como cada compra e 1 unidade, nao precisa multiplicar por nada
+    float totalVendido = 0;
+    for (int i = 0; i < qtdComp; i++) {
+        int ip = indiceProduto(compras[i].idProduto, 0);
+        if (ip != -1) totalVendido += produtos[ip].valor;
+    }
+    printf("\n===== VALOR TOTAL VENDIDO: R$ %.2f =====\n", totalVendido);
+}
+
+/* ===================== MENU ===================== */
+
+void menu(void) {
+    printf("\n===== GEEK CENTER =====\n");
+    printf(" 1 - Inserir produto\n");
+    printf(" 2 - Remover produto\n");
+    printf(" 3 - Buscar produto\n");
+    printf(" 4 - Inserir cliente\n");
+    printf(" 5 - Remover cliente\n");
+    printf(" 6 - Buscar cliente\n");
+    printf(" 7 - Inserir compra\n");
+    printf(" 8 - Buscar compra\n");
+    printf(" 9 - Recomendar produto a cliente\n");
+    printf("10 - Relatorio\n");
+    printf(" 0 - Sair\n");
+}
+
+int main(void) {
+    int op;
+
+    // fica repetindo o menu ate o usuario digitar 0
+    do {
+        menu();
+        op = lerInt("Opcao: ");
+        switch (op) {
+            case 1:  inserirProduto();    break;
+            case 2:  removerProduto();    break;
+            case 3:  buscarProduto();     break;
+            case 4:  inserirCliente();    break;
+            case 5:  removerCliente();    break;
+            case 6:  buscarCliente();     break;
+            case 7:  inserirCompra();     break;
+            case 8:  buscarCompra();      break;
+            case 9:  recomendarProduto(); break;
+            case 10: relatorio();         break;
+            case 0:  printf("Ate logo!\n"); break;
+            default: printf("Opcao invalida!\n");
+        }
+    } while (op != 0);
+
+    return 0;
+}
